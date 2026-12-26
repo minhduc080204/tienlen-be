@@ -14,7 +14,7 @@ Server for a real-time multiplayer card game based on **Tiến Lên**, the popul
   - *Medium*: tracks discarded cards and samples possible opponent hands to estimate the risk of being beaten
   - *Hard*: a PPO reinforcement learning model served by a separate Python service, with automatic fallback to *Medium* when it is unavailable
 - **In-game economy** with token bets, ranked pot payouts, match history and a transaction ledger
-- **Web3 payments** on the Polygon Amoy testnet: the server checks each MATIC transfer on-chain (status, sender, recipient, amount) before crediting tokens or unlocking items
+- **Web3 payments** on the Polygon Amoy testnet: the server checks each MATIC transfer on-chain (status, sender, recipient, amount), requires a wallet signature from the payer, and redeems each transaction only once
 - **Shop** for card skins and DiceBear avatars, with asset storage on Cloudflare R2
 - **Authentication** with revocable JWT, BCrypt password hashing and Google sign-in
 - **Admin API** for users, matches, transactions, card skins, avatars and token packages, protected by role
@@ -73,6 +73,9 @@ spring.jpa.hibernate.ddl-auto=update
 
 # Base64 encoded, at least 256 bits
 jwt.secret=<base64-secret>
+
+# Same OAuth client id as the frontend. Google sign-in is disabled when empty.
+google.client-id=<google-oauth-client-id>
 
 bot.external.url=http://127.0.0.1:8000/predict
 
