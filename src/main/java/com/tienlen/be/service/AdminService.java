@@ -25,9 +25,9 @@ public class AdminService {
         long activeUsers = userRepository.countByStatus("ACTIVE");
         long totalNFTs = nftItemRepository.count();
         
-        Long volumeMatic = transactionRepository.sumAmountByTypeInAndStatus(
-                Arrays.asList("PURCHASE_NFT", "DEPOSIT"), "SUCCESS");
-        double totalVolumeMatic = volumeMatic != null ? volumeMatic.doubleValue() : 0.0;
+        Double volumeMatic = transactionRepository.sumMaticAmountByTypeInAndStatus(
+                Arrays.asList("TOKEN_DEPOSIT", "AVATAR_PURCHASE_MATIC", "PURCHASE_NFT"), "SUCCESS");
+        double totalVolumeMatic = volumeMatic != null ? volumeMatic : 0.0;
 
         long totalMatchesPlayed = matchHistoryRepository.count();
         long activeMatches = roomService.getRoomSize();
@@ -135,10 +135,19 @@ public class AdminService {
         });
 
         matchHistoryRepository.findAll().forEach(match -> {
+            String mode;
+            if ("PVP".equals(match.getRoomType())) {
+                mode = "MULTIPLAYER";
+            } else if ("PVB".equals(match.getRoomType())) {
+                mode = "BOT";
+            } else {
+                mode = match.getRoomType();
+            }
+
             allMatches.add(com.tienlen.be.dto.response.admin.AdminMatchDTO.builder()
                 .id("match-" + match.getId())
-                .roomName("Trận " + match.getId() + " " + match.getRoomType())
-                .mode(match.getRoomType().equals("PVP") ? "MULTIPLAYER" : match.getRoomType())
+                .roomName("Trận " + match.getId() + " " + ("MULTIPLAYER".equals(mode) ? "PVP" : ("BOT".equals(mode) ? "PVB" : mode)))
+                .mode(mode)
                 .betAmount(match.getBetToken())
                 .status("FINISHED")
                 .playersCount(0)
@@ -164,20 +173,35 @@ public class AdminService {
 
     // --- TRANSACTIONS API ---
     public java.util.List<com.tienlen.be.dto.response.admin.AdminTransactionDTO> getAllTransactions() {
-        return transactionRepository.findAll().stream().map(tx -> {
-            com.tienlen.be.entity.User user = userRepository.findById(tx.getUserId()).orElse(null);
-            return com.tienlen.be.dto.response.admin.AdminTransactionDTO.builder()
-                .id("tx-" + tx.getId())
-                .txHash(tx.getTxHash() != null ? tx.getTxHash() : "")
-                .walletAddress(tx.getWalletAddress() != null ? tx.getWalletAddress() : "")
-                .amount(tx.getAmount())
-                .type(tx.getType())
-                .status(tx.getStatus())
-                .userName(user != null ? user.getName() : "Unknown")
-                .createdAt(tx.getCreatedAt())
-                .build();
-        }).sorted((t1, t2) -> t2.getCreatedAt().compareTo(t1.getCreatedAt()))
-          .collect(java.util.stream.Collectors.toList());
+        java.util.List<String> allowedTypes = Arrays.asList("TOKEN_DEPOSIT", "AVATAR_PURCHASE_MATIC", "PURCHASE_NFT", "DEPOSIT", "WITHDRAW");
+        return transactionRepository.findAll().stream()
+            .filter(tx -> allowedTypes.contains(tx.getType()))
+            .map(tx -> {
+                com.tienlen.be.entity.User user = userRepository.findById(tx.getUserId()).orElse(null);
+                
+                String mappedType;
+                if ("TOKEN_DEPOSIT".equals(tx.getType())) {
+                    mappedType = "DEPOSIT";
+                } else if ("AVATAR_PURCHASE_MATIC".equals(tx.getType()) || "PURCHASE_NFT".equals(tx.getType())) {
+                    mappedType = "PURCHASE_NFT";
+                } else {
+                    mappedType = tx.getType();
+                }
+
+                double maticAmount = tx.getMaticAmount() != null ? tx.getMaticAmount() : 0.0;
+
+                return com.tienlen.be.dto.response.admin.AdminTransactionDTO.builder()
+                    .id("tx-" + tx.getId())
+                    .txHash(tx.getTxHash() != null ? tx.getTxHash() : "")
+                    .walletAddress(tx.getWalletAddress() != null ? tx.getWalletAddress() : "")
+                    .amount(maticAmount)
+                    .type(mappedType)
+                    .status(tx.getStatus())
+                    .userName(user != null ? user.getName() : "Unknown")
+                    .createdAt(tx.getCreatedAt())
+                    .build();
+            }).sorted((t1, t2) -> t2.getCreatedAt().compareTo(t1.getCreatedAt()))
+              .collect(java.util.stream.Collectors.toList());
     }
 
     public com.tienlen.be.dto.response.admin.AdminTransactionDTO updateTransaction(String id, com.tienlen.be.dto.response.admin.AdminTransactionDTO dto) {

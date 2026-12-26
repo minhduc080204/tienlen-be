@@ -221,6 +221,7 @@ public class AvatarService {
         Transaction transaction = Transaction.builder()
                 .userId(userId)
                 .amount(0L) // Giao dịch thực hiện trực tiếp trên blockchain nên balance trong game không thay đổi
+                .maticAmount(item.getPriceMatic() != null ? item.getPriceMatic().doubleValue() : 0.0)
                 .type("AVATAR_PURCHASE_MATIC")
                 .description("Mua bộ avatar bằng MATIC: " + item.getStyle())
                 .txHash(request.getTxHash())
