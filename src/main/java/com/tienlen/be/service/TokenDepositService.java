@@ -141,6 +141,7 @@ public class TokenDepositService {
         Transaction transaction = Transaction.builder()
                 .userId(userId)
                 .amount(pkg.getTokenAmount())
+                .maticAmount(pkg.getPriceMatic().doubleValue())
                 .type("TOKEN_DEPOSIT")
                 .description(String.format("Nạp token — Gói: %s (+%d token)", pkg.getName(), pkg.getTokenAmount()))
                 .txHash(request.getTxHash())

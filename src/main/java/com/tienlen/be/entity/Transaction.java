@@ -23,6 +23,9 @@ public class Transaction {
     @Column(nullable = false)
     private Long amount; // positive for add, negative for subtract
 
+    @Column
+    private Double maticAmount;
+
     @Column(nullable = false)
     private String type; // GAME_BET, GAME_WIN, DEPOSIT, etc.
 
