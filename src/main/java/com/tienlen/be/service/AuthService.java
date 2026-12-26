@@ -1,10 +1,9 @@
 package com.tienlen.be.service;
 
-import java.util.Map;
-
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestTemplate;
+
+import com.google.api.client.googleapis.auth.oauth2.GoogleIdToken;
 
 import com.tienlen.be.dto.request.GoogleLoginRequest;
 import com.tienlen.be.dto.request.LoginRequest;
@@ -24,6 +23,7 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final GoogleTokenVerifier googleTokenVerifier;
     private final int DEFAULT_TOKEN_BALANCE = 1000;
 
     public void register(RegisterRequest request) {
@@ -83,41 +83,23 @@ public class AuthService {
             throw new BadRequestException("Token Google không hợp lệ");
         }
 
-        RestTemplate restTemplate = new RestTemplate();
-        String url = "https://oauth2.googleapis.com/tokeninfo?id_token=" + request.getToken();
+        GoogleIdToken.Payload payload = googleTokenVerifier.verify(request.getToken());
+        String email = payload.getEmail();
 
-        try {
-            @SuppressWarnings("unchecked")
-            Map<String, Object> payload = restTemplate.getForEntity(url, Map.class).getBody();
-            if (payload == null || !payload.containsKey("email")) {
-                throw new BadRequestException("Không thể lấy thông tin từ Google");
-            }
-            System.out.println(payload);
-            String email = (String) payload.get("email");
-            String name = (String) payload.get("name");
-            String avatarUrl = (String) payload.get("picture");
-
-            String account = email;
-
-            User user = userRepository.findByAccount(account).orElse(null);
-            if (user == null) {
-                user = new User();
-                user.setAccount(account);
-                user.setName(name);
-                user.setTokenBalance(DEFAULT_TOKEN_BALANCE);
-                user.setAvatarUrl(avatarUrl);
-                user.setPassword(passwordEncoder.encode(java.util.UUID.randomUUID().toString()));
-                user = userRepository.save(user);
-            }
-
-            jwtService.revokeAllUserTokens(user);
-            String token = jwtService.generateToken(user);
-            return new LoginResponse(token, new UserResponse(user));
-
-        } catch (Exception e) {
-            e.printStackTrace();
-            throw new BadRequestException("Xác nhận Google Token thất bại. Vui lòng thử lại.");
+        User user = userRepository.findByAccount(email).orElse(null);
+        if (user == null) {
+            user = new User();
+            user.setAccount(email);
+            user.setName(payload.get("name") != null ? (String) payload.get("name") : email);
+            user.setTokenBalance(DEFAULT_TOKEN_BALANCE);
+            user.setAvatarUrl((String) payload.get("picture"));
+            user.setPassword(passwordEncoder.encode(java.util.UUID.randomUUID().toString()));
+            user = userRepository.save(user);
         }
+
+        jwtService.revokeAllUserTokens(user);
+        String token = jwtService.generateToken(user);
+        return new LoginResponse(token, new UserResponse(user));
     }
 
     public void logout(UserResponse userResponse) {
