@@ -7,4 +7,6 @@ public class NftVerifyRequest {
     private String txHash;
     private Long itemId;
     private String walletAddress;
+    /** Wallet signature over PaymentGuard.ownershipMessage */
+    private String signature;
 }

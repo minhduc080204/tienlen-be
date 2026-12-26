@@ -7,8 +7,11 @@ import com.tienlen.be.exception.BadRequestException;
 import com.tienlen.be.exception.ConflictException;
 import com.tienlen.be.repository.NftItemRepository;
 import com.tienlen.be.repository.UserNftRepository;
+import com.tienlen.be.repository.TransactionRepository;
+import com.tienlen.be.entity.Transaction;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.web3j.protocol.Web3j;
@@ -35,7 +38,9 @@ public class NftService {
 
     private final UserNftRepository userNftRepository;
     private final NftItemRepository nftItemRepository;
+    private final TransactionRepository transactionRepository;
     private final Web3j web3j;
+    private final PaymentGuard paymentGuard;
 
     @Value("${blockchain.nft-contract-address}")
     private String contractAddress;
@@ -43,13 +48,19 @@ public class NftService {
     @Value("${blockchain.admin-wallet-address}")
     private String adminWalletAddress;
 
+    @Transactional
     public void verifyAndSaveNft(NftVerifyRequest request, Long userId) throws IOException {
+        paymentGuard.requireWalletOwnership(userId, request.getWalletAddress(), request.getSignature());
+
         log.info("Verifying NFT purchase: txHash={}, itemId={}, userId={}",
                 request.getTxHash(), request.getItemId(), userId);
 
         if (userNftRepository.existsByTxHash(request.getTxHash())) {
             throw new ConflictException("Transaction has already been verified");
         }
+
+        NftItem item = nftItemRepository.findById(request.getItemId())
+                .orElseThrow(() -> new BadRequestException("Item not found: " + request.getItemId()));
 
         EthGetTransactionReceipt receiptResponse = web3j.ethGetTransactionReceipt(request.getTxHash()).send();
         Optional<TransactionReceipt> receiptOpt = receiptResponse.getTransactionReceipt();
@@ -66,6 +77,18 @@ public class NftService {
 
         if (receipt.getTo() == null || !receipt.getTo().equalsIgnoreCase(contractAddress)) {
             throw new BadRequestException("Transaction was not sent to the NFT contract");
+        }
+
+        if (receipt.getFrom() == null || !receipt.getFrom().equalsIgnoreCase(request.getWalletAddress())) {
+            throw new BadRequestException("Transaction sender does not match the provided wallet address");
+        }
+
+        // The contract charges one flat mint price for any id, so check the item's own price here
+        BigInteger paid = web3j.ethGetTransactionByHash(request.getTxHash()).send().getTransaction()
+                .orElseThrow(() -> new BadRequestException("Transaction not found on blockchain"))
+                .getValue();
+        if (paid.compareTo(Convert.toWei(item.getPriceMatic(), Convert.Unit.ETHER).toBigInteger()) < 0) {
+            throw new BadRequestException("Insufficient payment for this item");
         }
 
         boolean verified = false;
@@ -100,6 +123,8 @@ public class NftService {
             throw new BadRequestException("Could not verify NFT transfer in transaction logs");
         }
 
+        paymentGuard.claimTransaction(request.getTxHash(), userId);
+
         UserNft userNft = UserNft.builder()
                 .userId(userId)
                 .nftItemId(request.getItemId())
@@ -109,6 +134,20 @@ public class NftService {
                 .build();
 
         userNftRepository.save(userNft);
+
+        Transaction transaction = Transaction.builder()
+                .userId(userId)
+                .amount(0L)
+                .maticAmount(item.getPriceMatic() != null ? item.getPriceMatic().doubleValue() : 0.0)
+                .type("PURCHASE_NFT")
+                .description("Mua skin bài NFT: " + item.getName())
+                .txHash(request.getTxHash())
+                .walletAddress(request.getWalletAddress())
+                .createdAt(LocalDateTime.now())
+                .status("SUCCESS")
+                .build();
+        transactionRepository.save(transaction);
+
         log.info("NFT purchase verified and saved successfully for user {}", userId);
     }
 
@@ -116,7 +155,10 @@ public class NftService {
      * Verify giao dịch chuyển MATIC từ ví user sang ví admin,
      * sau đó unlock item cho user bằng cách lưu vào bảng user_nfts.
      */
+    @Transactional
     public void verifyTransferAndUnlockItem(NftVerifyRequest request, Long userId) throws IOException {
+        paymentGuard.requireWalletOwnership(userId, request.getWalletAddress(), request.getSignature());
+
         log.info("Verifying MATIC transfer: txHash={}, itemId={}, walletAddress={}, userId={}",
                 request.getTxHash(), request.getItemId(), request.getWalletAddress(), userId);
 
@@ -175,6 +217,7 @@ public class NftService {
         }
 
         // 9. Tất cả kiểm tra đã qua — unlock item cho user
+        paymentGuard.claimTransaction(request.getTxHash(), userId);
         UserNft userNft = UserNft.builder()
                 .userId(userId)
                 .nftItemId(request.getItemId())
@@ -184,6 +227,20 @@ public class NftService {
                 .build();
 
         userNftRepository.save(userNft);
+
+        Transaction transaction = Transaction.builder()
+                .userId(userId)
+                .amount(0L)
+                .maticAmount(item.getPriceMatic() != null ? item.getPriceMatic().doubleValue() : 0.0)
+                .type("PURCHASE_NFT")
+                .description("Mua skin bài NFT: " + item.getName())
+                .txHash(request.getTxHash())
+                .walletAddress(request.getWalletAddress())
+                .createdAt(LocalDateTime.now())
+                .status("SUCCESS")
+                .build();
+        transactionRepository.save(transaction);
+
         log.info("MATIC transfer verified — item {} unlocked for user {}", request.getItemId(), userId);
     }
 }

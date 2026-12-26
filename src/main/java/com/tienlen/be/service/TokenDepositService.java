@@ -39,6 +39,7 @@ public class TokenDepositService {
     private final TransactionRepository transactionRepository;
     private final UserRepository userRepository;
     private final Web3j web3j;
+    private final PaymentGuard paymentGuard;
 
     @Value("${blockchain.admin-wallet-address:0x0000000000000000000000000000000000000000}")
     private String adminWalletAddress;
@@ -75,6 +76,8 @@ public class TokenDepositService {
     public UserResponse verifyAndDepositTokens(Long userId, TokenDepositVerifyRequest request) throws IOException {
         log.info("Verifying token deposit: txHash={}, packageId={}, walletAddress={}, userId={}",
                 request.getTxHash(), request.getPackageId(), request.getWalletAddress(), userId);
+
+        paymentGuard.requireWalletOwnership(userId, request.getWalletAddress(), request.getSignature());
 
         // 1. Kiểm tra txHash đã được dùng chưa
         if (transactionRepository.existsByTxHash(request.getTxHash())) {
@@ -130,6 +133,7 @@ public class TokenDepositService {
         }
 
         // 8. Cộng token vào tài khoản user
+        paymentGuard.claimTransaction(request.getTxHash(), userId);
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new BadRequestException("Không tìm thấy người dùng"));
 
@@ -141,6 +145,7 @@ public class TokenDepositService {
         Transaction transaction = Transaction.builder()
                 .userId(userId)
                 .amount(pkg.getTokenAmount())
+                .maticAmount(pkg.getPriceMatic().doubleValue())
                 .type("TOKEN_DEPOSIT")
                 .description(String.format("Nạp token — Gói: %s (+%d token)", pkg.getName(), pkg.getTokenAmount()))
                 .txHash(request.getTxHash())

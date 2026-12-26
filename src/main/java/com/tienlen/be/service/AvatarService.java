@@ -14,6 +14,7 @@ import com.tienlen.be.repository.UserRepository;
 import com.tienlen.be.repository.TransactionRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.web3j.protocol.Web3j;
@@ -44,6 +45,7 @@ public class AvatarService {
     private final UserRepository userRepository;
     private final TransactionRepository transactionRepository;
     private final Web3j web3j;
+    private final PaymentGuard paymentGuard;
 
     @Value("${blockchain.admin-wallet-address:0x0000000000000000000000000000000000000000}")
     private String adminWalletAddress;
@@ -147,7 +149,10 @@ public class AvatarService {
     /**
      * Xác thực giao dịch MATIC trên Blockchain và mở khóa avatar cho user (tương tự skin lá bài).
      */
+    @Transactional
     public void verifyBlockchainTransferAndUnlockAvatar(Long userId, AvatarVerifyRequest request) throws IOException {
+        paymentGuard.requireWalletOwnership(userId, request.getWalletAddress(), request.getSignature());
+
         log.info("Verifying MATIC transfer for avatar: txHash={}, itemId={}, walletAddress={}, userId={}",
                 request.getTxHash(), request.getItemId(), request.getWalletAddress(), userId);
 
@@ -207,6 +212,7 @@ public class AvatarService {
         }
 
         // 8. Lưu mở khóa avatar cho user
+        paymentGuard.claimTransaction(request.getTxHash(), userId);
         UserAvatar userAvatar = UserAvatar.builder()
                 .userId(userId)
                 .avatarItemId(item.getId())
@@ -221,6 +227,7 @@ public class AvatarService {
         Transaction transaction = Transaction.builder()
                 .userId(userId)
                 .amount(0L) // Giao dịch thực hiện trực tiếp trên blockchain nên balance trong game không thay đổi
+                .maticAmount(item.getPriceMatic() != null ? item.getPriceMatic().doubleValue() : 0.0)
                 .type("AVATAR_PURCHASE_MATIC")
                 .description("Mua bộ avatar bằng MATIC: " + item.getStyle())
                 .txHash(request.getTxHash())
